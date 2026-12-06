@@ -93,9 +93,11 @@ jobs:
     needs: pacote
     if: needs.pacote.outputs.publish == 'true'
     runs-on: ubuntu-latest
-    # O envio usa os segredos NUGET_TOKEN e PACKAGE_TOKEN, e não o GITHUB_TOKEN, então o job só precisa ler o repositório.
+    # O NuGet entra sem chave guardada (Trusted Publishing) e o GitHub Packages usa o segredo PACKAGE_TOKEN.
     permissions:
       contents: read
+      # Entrar no NuGet sem chave guardada (Trusted Publishing): o NuGet troca o token do GitHub por uma chave de uma hora.
+      id-token: write
 
     steps:
       - name: Baixar o pacote
@@ -112,9 +114,17 @@ jobs:
       # O pacote sai antes da release: se a release falhar, rodar de novo pula o pacote que já subiu (--skip-duplicate).
       # Na ordem contrária, uma falha no envio deixaria uma release sem pacote. O NuGet recebe junto os símbolos
       # (.snupkg), que ficam ao lado do pacote.
+      # Trusted Publishing: a política no nuget.org confia neste repositório e neste workflow, e o login devolve uma chave
+      # que vale uma hora. A variável NUGET_USER é o nome do perfil dono do pacote no nuget.org (não é segredo).
+      - name: Entrar no NuGet
+        id: nuget
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
       - name: Publicar o pacote no NuGet
         run: >-
-          dotnet nuget push "published/*.nupkg" --api-key ${{ secrets.NUGET_TOKEN }}
+          dotnet nuget push "published/*.nupkg" --api-key ${{ steps.nuget.outputs.NUGET_API_KEY }}
           --source https://api.nuget.org/v3/index.json --skip-duplicate
 
       - name: Publicar o pacote no GitHub Packages
